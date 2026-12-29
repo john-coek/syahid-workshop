@@ -275,3 +275,23 @@ export function shutoffSound() {
   if (!ctx || ctx.state !== 'running') return;
   burst({ hz: 1350, q: 2.6, len: 0.025, gain: 0.55, tone: 160 });
 }
+
+/** Mechanical R-N-D selector gate clunk (+ subtle reverse chime when shifting to R). */
+export function leverSound(mode) {
+  if (!wake()) return;
+  burst({ hz: mode === 'R' ? 780 : mode === 'D' ? 920 : 1080, q: 2.2, len: 0.036, gain: 0.65, tone: 150 });
+  setTimeout(() => burst({ hz: 1380, q: 2.5, len: 0.032, gain: 0.55, tone: 120 }), 38);
+  if (mode === 'R') {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 1046.5;
+    g.gain.setValueAtTime(0.001, now + 0.04);
+    g.gain.linearRampToValueAtTime(0.07, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(g).connect(master);
+    osc.start(now + 0.04);
+    osc.stop(now + 0.26);
+  }
+}

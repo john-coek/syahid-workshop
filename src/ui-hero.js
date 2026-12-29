@@ -1,5 +1,5 @@
 // Hero controls: 2-step Push Start/Stop, tachometer (0..8 + 0..275 km/h), 6-speed manual shifts, K24 VTEC sound, and drag-to-rotate.
-import { engineSound, ignitionOnSound, pop, shiftSound, shutoffSound, sleep, starterSound } from './engine-sound.js';
+import { engineSound, ignitionOnSound, leverSound, pop, shiftSound, shutoffSound, sleep, starterSound } from './engine-sound.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const el = (tag, attrs = {}, parent) => {
@@ -44,6 +44,7 @@ export function initHero({ onFirstDrag } = {}) {
   const svg = document.getElementById('tach');
   const ignitionBtn = document.getElementById('ignition');
   const pedal = document.getElementById('pedal');
+  const shifter = document.getElementById('shifter');
   const live = document.getElementById('rpm-live');
   const drag = document.getElementById('drag');
   const hint = document.getElementById('hint');
@@ -80,6 +81,7 @@ export function initHero({ onFirstDrag } = {}) {
 
   const state = {
     ignition: 'off', // 'off' -> 1st press 'acc' (sweep) -> 2nd press 'cranking' -> 'running' -> 3rd press 'off'
+    mode: 'N', // 'R' (mundur), 'N' (netral), 'D' (maju)
     sweepT: 0,
     crankT: 0,
     rpm: 0,
@@ -102,6 +104,30 @@ export function initHero({ onFirstDrag } = {}) {
   };
   let lastAnnounce = '';
   if (pedal) pedal.disabled = true;
+
+  function setMode(nextMode) {
+    if (!['R', 'N', 'D'].includes(nextMode) || state.mode === nextMode) return;
+    state.mode = nextMode;
+    state.gear = 1;
+    state.shifting = 0;
+    state.shiftDir = 0;
+    if (shifter) {
+      shifter.dataset.mode = nextMode;
+      shifter.querySelectorAll?.('button[data-mode]').forEach((b) => {
+        b.setAttribute('aria-checked', String(b.dataset.mode === nextMode));
+      });
+    }
+    leverSound(nextMode);
+    const label = nextMode === 'D' ? 'Transmisi Maju (D)' : nextMode === 'R' ? 'Transmisi Mundur (R)' : 'Transmisi Netral (N)';
+    if (label !== lastAnnounce) {
+      live.textContent = label;
+      lastAnnounce = label;
+    }
+  }
+  shifter?.addEventListener('click', (e) => {
+    const btn = e.target?.closest?.('button[data-mode]');
+    if (btn) setMode(btn.dataset.mode);
+  });
 
   function syncIgnitionUI(msg) {
     if (ignitionBtn) {
@@ -283,45 +309,99 @@ export function initHero({ onFirstDrag } = {}) {
       shown = state.rpm;
       gLabel = 'N';
     } else {
-      if (state.down) {
-        if (state.shifting > 0 && state.shiftDir > 0) {
-          state.shifting -= dt;
-          state.rpm = damp(state.rpm, state.shiftTargetRpm, 9, dt);
-        } else if (state.gear < GEARS.length && state.rpm >= g.shiftAt) {
-          const shiftRpm = state.rpm;
-          state.shiftTargetRpm = Math.max(2400, shiftRpm * g.dropRatio);
-          state.gear += 1;
-          state.shiftDir = 1;
-          state.shifting = 0.45;
-          shiftSound({ rpm: shiftRpm, gear: state.gear, dir: 1 });
-        } else {
-          state.shifting = 0;
-          state.shiftDir = 0;
-          if (state.gear === GEARS.length && state.rpm > 7480) state.cut = now + 80;
+      if (state.mode === 'N') {
+        // Netral: free-rev RPM cleanly without moving the car (0 km/h)
+        state.shifting = 0;
+        state.shiftDir = 0;
+        state.gear = 1;
+        if (state.down) {
+          if (state.rpm > 7480) state.cut = now + 80;
           gas = now > state.cut ? 1 : 0;
-          if (gas) {
-            state.rpm = Math.min(MAX_RPM, state.rpm + g.rate * (2200 + state.rpm * 0.65) * dt);
+          state.rpm = gas
+            ? Math.min(MAX_RPM, state.rpm + 1.55 * (2200 + state.rpm * 0.65) * dt)
+            : Math.max(IDLE_RPM, state.rpm - 1400 * dt);
+        } else {
+          state.rpm = Math.max(IDLE_RPM, state.rpm - (1050 + state.rpm * 0.72) * dt);
+        }
+        state.speed = damp(state.speed, 0, 5, dt);
+        if (state.speed < 0.3) state.speed = 0;
+        gLabel = 'N';
+      } else if (state.mode === 'R') {
+        // Reverse: capped at 45 km/h
+        state.shifting = 0;
+        state.shiftDir = 0;
+        state.gear = 1;
+        if (state.down) {
+          if (state.rpm > 7480) state.cut = now + 80;
+          gas = now > state.cut ? 1 : 0;
+          state.rpm = gas
+            ? Math.min(MAX_RPM, state.rpm + 0.85 * (2200 + state.rpm * 0.65) * dt)
+            : Math.max(IDLE_RPM, state.rpm - 1400 * dt);
+        } else {
+          state.rpm = Math.max(IDLE_RPM, state.rpm - (850 + state.rpm * 0.62) * dt);
+        }
+        const revRatio = clamp((state.rpm - IDLE_RPM) / (7480 - IDLE_RPM));
+        state.speed = damp(state.speed, state.down || state.rpm > 1050 ? revRatio * 45 : 0, state.down ? 10 : 6, dt);
+        if (state.speed < 0.3 && !state.down) state.speed = 0;
+        gLabel = 'R';
+      } else {
+        // Drive (D): 6-speed forward up to 275 km/h
+        if (state.down) {
+          if (state.shifting > 0 && state.shiftDir > 0) {
+            state.shifting -= dt;
+            state.rpm = damp(state.rpm, state.shiftTargetRpm, 9, dt);
+          } else if (state.gear < GEARS.length && state.rpm >= g.shiftAt) {
+            const shiftRpm = state.rpm;
+            state.shiftTargetRpm = Math.max(2400, shiftRpm * g.dropRatio);
+            state.gear += 1;
+            state.shiftDir = 1;
+            state.shifting = 0.45;
+            shiftSound({ rpm: shiftRpm, gear: state.gear, dir: 1 });
           } else {
-            state.rpm = Math.max(IDLE_RPM, state.rpm - 1400 * dt);
+            state.shifting = 0;
+            state.shiftDir = 0;
+            if (state.gear === GEARS.length && state.rpm > 7480) state.cut = now + 80;
+            gas = now > state.cut ? 1 : 0;
+            if (gas) {
+              state.rpm = Math.min(MAX_RPM, state.rpm + g.rate * (2200 + state.rpm * 0.65) * dt);
+            } else {
+              state.rpm = Math.max(IDLE_RPM, state.rpm - 1400 * dt);
+            }
+          }
+        } else {
+          if (state.shifting > 0 && state.shiftDir < 0) {
+            state.shifting -= dt;
+            state.rpm = damp(state.rpm, state.shiftTargetRpm, 14, dt);
+            gas = 0.42;
+          } else if (state.gear > 1 && state.rpm <= g.downAt) {
+            const lowerGear = GEARS[state.gear - 2];
+            state.shiftTargetRpm = Math.min(6200, state.rpm / lowerGear.dropRatio);
+            state.gear -= 1;
+            state.shiftDir = -1;
+            state.shifting = 0.32;
+            shiftSound({ rpm: state.shiftTargetRpm, gear: state.gear, dir: -1 });
+          } else {
+            state.shifting = 0;
+            state.shiftDir = 0;
+            state.rpm = Math.max(IDLE_RPM, state.rpm - (680 + state.rpm * 0.55) * dt);
           }
         }
-      } else {
-        if (state.shifting > 0 && state.shiftDir < 0) {
-          state.shifting -= dt;
-          state.rpm = damp(state.rpm, state.shiftTargetRpm, 14, dt);
-          gas = 0.42;
-        } else if (state.gear > 1 && state.rpm <= g.downAt) {
-          const lowerGear = GEARS[state.gear - 2];
-          state.shiftTargetRpm = Math.min(6200, state.rpm / lowerGear.dropRatio);
-          state.gear -= 1;
-          state.shiftDir = -1;
-          state.shifting = 0.32;
-          shiftSound({ rpm: state.shiftTargetRpm, gear: state.gear, dir: -1 });
-        } else {
-          state.shifting = 0;
-          state.shiftDir = 0;
-          state.rpm = Math.max(IDLE_RPM, state.rpm - (680 + state.rpm * 0.55) * dt);
+
+        const curGear = GEARS[state.gear - 1];
+        const effRpm = state.gear === 1
+          ? Math.max(0, state.rpm - IDLE_RPM) * (curGear.shiftAt / (curGear.shiftAt - IDLE_RPM))
+          : state.rpm;
+        const rawSpeed = Math.min(TOP_SPEED, (effRpm / 1000) * curGear.kph);
+        if (state.down) {
+          if (state.shifting <= 0) {
+            const targetSpeed = Math.max(state.speed, rawSpeed);
+            state.speed = damp(state.speed, targetSpeed, 14, dt);
+          }
+        } else if (state.shifting <= 0) {
+          const targetSpeed = state.gear === 1 && state.rpm < 1050 ? 0 : Math.min(state.speed, rawSpeed);
+          state.speed = damp(state.speed, targetSpeed, 8, dt);
         }
+        gLabel = `D${state.gear}`;
       }
 
       state.throttle = damp(state.throttle, gas, 16, dt);
@@ -340,23 +420,6 @@ export function initHero({ onFirstDrag } = {}) {
 
       const jitter = Math.sin(now * 0.021) * 14 + Math.sin(now * 0.0083) * 10;
       shown = state.rpm + (state.down ? 0 : jitter);
-      gLabel = !state.down && state.rpm < 1050 ? 'N' : `G${state.gear}`;
-
-      // Speed in km/h (0..275): tracks RPM & gear ratio * final drive continuously
-      const curGear = GEARS[state.gear - 1];
-      const effRpm = state.gear === 1
-        ? Math.max(0, state.rpm - IDLE_RPM) * (curGear.shiftAt / (curGear.shiftAt - IDLE_RPM))
-        : state.rpm;
-      const rawSpeed = Math.min(TOP_SPEED, (effRpm / 1000) * curGear.kph);
-      if (state.down) {
-        if (state.shifting <= 0) {
-          const targetSpeed = Math.max(state.speed, rawSpeed);
-          state.speed = damp(state.speed, targetSpeed, 14, dt);
-        }
-      } else if (state.shifting <= 0) {
-        const targetSpeed = state.gear === 1 && state.rpm < 1050 ? 0 : Math.min(state.speed, rawSpeed);
-        state.speed = damp(state.speed, targetSpeed, 8, dt);
-      }
     }
 
     engineSound.update(Math.max(400, state.rpm), state.throttle, soundLevel);

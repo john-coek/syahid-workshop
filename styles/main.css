@@ -196,7 +196,7 @@ html.static .stage-gl { display: none; }
 .hint.gone { opacity: 0; animation: none; }
 .hero-copy, .throttle { position: relative; z-index: 2; }
 .throttle {
-  position: absolute; right: clamp(14px, 3vw, 56px); bottom: clamp(26px, 5vh, 54px); display: grid; grid-template-columns: auto auto auto;
+  position: absolute; right: clamp(14px, 3vw, 56px); bottom: clamp(26px, 5vh, 54px); display: grid; grid-template-columns: auto auto auto auto;
   grid-template-rows: auto; align-items: center; gap: 12px;
 }
 .tach { width: clamp(160px, 15vw, 226px); }
@@ -255,6 +255,35 @@ html.static .stage-gl { display: none; }
 .pedal:not(:disabled):hover svg { transform: perspective(200px) rotateX(-12deg); }
 .pedal.down svg { transform: perspective(200px) rotateX(-42deg); }
 .pedal.down .pedal-plate { fill: var(--cut); }
+
+.shifter {
+  display: grid; grid-template-columns: 14px 26px; grid-template-rows: repeat(3, 24px);
+  column-gap: 5px; align-items: center; padding: 6px 8px; border-radius: 10px;
+  background: rgba(8, 36, 46, 0.1); border: 1.5px solid color-mix(in srgb, var(--fg) 22%, transparent);
+  user-select: none; -webkit-user-select: none;
+}
+.shift-rail {
+  grid-column: 1; grid-row: 1 / 4; position: relative; width: 6px; height: 58px; margin: 0 auto;
+  border-radius: 4px; background: #141c21; box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.shift-knob {
+  position: absolute; left: 50%; top: 2px; width: 14px; height: 14px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f5f7f8, #7b8890 78%);
+  border: 2px solid var(--ink); box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4);
+  transform: translate(-50%, 20px); transition: transform 0.22s var(--ease), border-color 0.2s;
+}
+.shifter[data-mode='R'] .shift-knob { transform: translate(-50%, 0px); border-color: var(--cut); }
+.shifter[data-mode='N'] .shift-knob { transform: translate(-50%, 20px); }
+.shifter[data-mode='D'] .shift-knob { transform: translate(-50%, 40px); border-color: #1d8f4e; }
+.shifter button {
+  grid-column: 2; border: 0; background: transparent; padding: 0; height: 22px; border-radius: 5px;
+  font: 800 11px/1 var(--display); color: var(--fg); opacity: 0.55; cursor: pointer;
+  transition: opacity 0.15s, background 0.15s, color 0.15s;
+}
+.shifter button:hover { opacity: 0.9; }
+.shifter button[aria-checked='true'] { opacity: 1; background: var(--ink); color: #fff; }
+.shifter[data-mode='R'] button[data-mode='R'] { background: var(--cut); color: #fff; }
+.shifter[data-mode='D'] button[data-mode='D'] { background: #1d8f4e; color: #fff; }
 @media (max-width: 900px) {
   .hero { grid-template-columns: 1fr; align-content: start; gap: 10px; padding-top: calc(var(--navh) + 36svh); padding-bottom: 22px; }
   .hero-copy { max-width: 100%; padding-bottom: 0; }
@@ -262,15 +291,21 @@ html.static .stage-gl { display: none; }
   .lead { margin-top: 12px; font-size: 0.96rem; line-height: 1.42; }
   .hero-drag { width: 100%; top: var(--navh); bottom: auto; height: 36svh; }
   .hint { top: calc(var(--navh) + 32.5svh); bottom: auto; left: 0; right: 0; text-align: center; transform: none; font-size: 0.82rem; }
-  .throttle { order: -1; position: static; grid-template-columns: auto auto auto; justify-content: center; align-items: center; gap: 12px; width: 100%; margin: 0; }
-  .tach { width: 110px; }
+  .throttle { order: -1; position: static; grid-template-columns: auto auto auto auto; justify-content: center; align-items: center; gap: 8px; width: 100%; margin: 0; }
+  .tach { width: 104px; }
   #tach .num { font-size: 20px; }
   #tach .gear { font-size: 14px; }
   #tach .speed { font-size: 11px; }
-  .ignition { width: 34px; height: 34px; }
+  .ignition { width: 32px; height: 32px; }
   .ign-lbl { font-size: 5.5px; }
-  .pedal { width: auto; padding: 4px; }
-  .pedal svg { width: 38px; height: 38px; }
+  .pedal { width: auto; padding: 3px; }
+  .pedal svg { width: 36px; height: 36px; }
+  .shifter { grid-template-columns: 12px 24px; grid-template-rows: repeat(3, 21px); padding: 5px 6px; column-gap: 4px; }
+  .shift-rail { height: 50px; }
+  .shift-knob { width: 12px; height: 12px; }
+  .shifter[data-mode='N'] .shift-knob { transform: translate(-50%, 17px); }
+  .shifter[data-mode='D'] .shift-knob { transform: translate(-50%, 34px); }
+  .shifter button { height: 19px; font-size: 10px; }
   .hero .row { margin-top: 14px; }
   .hero .row .btn { flex: 1 1 auto; }
 }

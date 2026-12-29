@@ -97,6 +97,12 @@
             <path class="pedal-grip" d="M19 16h18M18.3 24h19.4M17.700 32h20.600M17 40h22" />
           </svg>
         </button>
+        <div class="shifter" id="shifter" data-mode="N" role="radiogroup" aria-label="Tuas transmisi">
+          <div class="shift-rail" aria-hidden="true"><span class="shift-knob"></span></div>
+          <button type="button" data-mode="R" role="radio" aria-checked="false" aria-label="Mundur (R)">R</button>
+          <button type="button" data-mode="N" role="radio" aria-checked="true" aria-label="Netral (N)">N</button>
+          <button type="button" data-mode="D" role="radio" aria-checked="false" aria-label="Maju (D)">D</button>
+        </div>
         <p class="sr-only" aria-live="polite" id="rpm-live">Mesin mati</p>
       </div>
     </section>
