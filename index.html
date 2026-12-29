@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Syahid Workshop Wonosobo, bengkel mobil &amp; simulasi mesin 3D</title>
+  <meta name="description"
+    content="Syahid Workshop Wonosobo: bengkel mobil dengan simulasi mesin 3D interaktif. Injak gas, gulir empat langkah mesin, dan cek rincian harga servis dalam rupiah.">
+  <meta name="theme-color" content="#bfd9e6">
+  <meta property="og:title" content="Syahid Workshop Wonosobo — Bengkel Mobil">
+  <meta property="og:description"
+    content="Mesin 3D interaktif tanpa foto statis. Pelajari empat langkah mesin dan rincian biaya servis mobil di Wonosobo.">
+  <meta property="og:locale" content="id_ID">
+  <link rel="icon"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23cf141c'/%3E%3Cpath d='M9 7h14v9H9zM14.5 16h3v8h-3z' fill='%23fff'/%3E%3Ccircle cx='16' cy='24' r='3.4' fill='%23ffbe0b'/%3E%3C/svg%3E">
+  <link rel="preload" href="assets/fonts/anybody-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/instrument-sans-latin-wght-normal.woff2" as="font" type="font/woff2"
+    crossorigin>
+  <link rel="stylesheet" href="styles/main.css">
+  <script>
+    // Decide the rendering tier before first paint so the layout never jumps.
+    (function () {
+      var d = document.documentElement;
+      var reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      d.classList.add('js');
+      if (reduced) d.classList.add('reduced');
+    })();
+  </script>
+</head>
+
+<body>
+  <a class="skip" href="#harga">Langsung ke daftar harga</a>
+
+  <!-- Fixed stage: lightweight still first, WebGL canvas loads after the first view. -->
+  <div class="stage" id="stage" aria-hidden="true">
+    <img class="stage-still" id="still" src="assets/hero-still.svg" width="900" height="760" alt="" decoding="async"
+      fetchpriority="high">
+    <canvas class="stage-gl" id="gl"></canvas>
+  </div>
+
+  <header class="nav" id="nav">
+    <a class="logo" href="#start" aria-label="Syahid Workshop Wonosobo, kembali ke atas">
+      <svg viewBox="0 0 30 44" width="26" height="38" aria-hidden="true">
+        <path class="logo-bore" d="M5 2v24M25 2v24" />
+        <rect class="logo-piston" id="logo-piston" x="7" y="1" width="16" height="9" rx="1.5" />
+        <line class="logo-rod" id="logo-rod" x1="15" y1="10" x2="15" y2="30" />
+        <circle class="logo-crank" cx="15" cy="34" r="7.5" />
+        <circle class="logo-pin" id="logo-pin" cx="15" cy="28" r="3" />
+      </svg>
+      <span>Syahid Workshop Wonosobo</span>
+    </a>
+    <nav id="menu" aria-label="Navigasi utama">
+      <a href="#cara-kerja" data-sec="cara-kerja">Cara kerja</a>
+      <a href="#harga" data-sec="harga">Daftar harga</a>
+      <a href="#suara" data-sec="suara">Cek suara</a>
+      <a href="#jarak-tempuh" data-sec="jarak-tempuh">Kilometer</a>
+    </nav>
+    <a class="btn btn-nav" href="#booking">Booking servis</a>
+    <button class="icon burger" id="burger" type="button" aria-expanded="false" aria-controls="menu" aria-label="Menu">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        <path d="M4 8h16M4 16h16" />
+      </svg>
+    </button>
+  </header>
+
+  <main id="main">
+    <!-- 1. Hero -->
+    <section class="hero" id="start" data-nav="#bfd9e6" aria-labelledby="hero-h">
+      <div class="hero-drag" id="drag"></div>
+      <p class="hint" id="hint">Geser mesin 3D untuk memutarnya</p>
+      <div class="hero-copy">
+        <h1 id="hero-h"><span>Bongkar masalah</span> <span>sampai tuntas</span></h1>
+        <p class="lead">Syahid Workshop Wonosobo melayani mobil harian (Avanza, Brio, Xpander), diesel (Innova, Fortuner, Panther), hingga mobil tua (Kijang, Corolla). Kami tunjukkan bagian yang rusak, rincian biaya rupiah, dan mana yang masih bisa ditunda.</p>
+        <div class="row">
+          <a class="btn" href="#booking">Booking servis</a>
+          <a class="link" href="#harga">Lihat daftar harga</a>
+        </div>
+      </div>
+      <div class="throttle">
+        <div class="tach" role="img" aria-label="Takometer putaran mesin">
+          <svg id="tach" viewBox="0 0 200 128" aria-hidden="true"></svg>
+        </div>
+        <button class="pedal" id="pedal" type="button" aria-describedby="pedal-help">
+          <svg viewBox="0 0 60 60" width="48" height="48" aria-hidden="true">
+            <path class="pedal-plate"
+              d="M18 6h20a5 5 0 0 1 5 4.6l2.6 38a5 5 0 0 1-5 5.4H15.4a5 5 0 0 1-5-5.4l2.6-38A5 5 0 0 1 18 6z" />
+            <path class="pedal-grip" d="M19 16h18M18.3 24h19.4M17.700 32h20.600M17 40h22" />
+          </svg>
+          <span id="pedal-help">Tahan untuk injak gas</span>
+        </button>
+        <p class="sr-only" aria-live="polite" id="rpm-live"></p>
+      </div>
+    </section>
+
+    <!-- 2. Four strokes, pinned and scrubbed by scroll -->
+    <section class="strokes" id="cara-kerja" data-nav="#d5d3db" aria-labelledby="strokes-h">
+      <div class="track" id="strokes-track">
+        <div class="pin">
+          <div class="stroke-word" aria-hidden="true"><span id="word">Hisap</span></div>
+          <div class="stroke-copy" id="stroke-copy">
+            <h2 class="eyebrow" id="strokes-h">Cara kerja kami: empat langkah</h2>
+            <div class="stroke-articles" id="stroke-articles"></div>
+          </div>
+          <ol class="stepper" id="stepper" aria-label="Empat langkah mesin"></ol>
+          <figure class="pv">
+            <canvas id="pv" width="320" height="220" role="img"
+              aria-label="Diagram tekanan silinder terhadap volume yang digambar saat halaman digulir"></canvas>
+            <figcaption><span id="pv-bar">1</span> bar di silinder, poros engkol <span id="pv-deg">0</span>°</figcaption>
+          </figure>
+          <p class="sr-only" id="stroke-live" aria-live="polite"></p>
+        </div>
+        <!-- Static cutaway: shown for reduced motion and without WebGL -->
+        <div class="static-strokes" id="static-strokes"></div>
+      </div>
+    </section>
+
+    <!-- 3. Price list with exploded parts -->
+    <section class="services" id="harga" data-nav="#d5d3db" aria-labelledby="price-h">
+      <div class="track" id="price-track">
+        <div class="pin">
+          <div class="price-copy">
+            <h2 id="price-h">Daftar harga per komponen</h2>
+            <div class="price-filters">
+              <div class="trans-toggle" id="engine-toggle" role="group" aria-label="Pilih kategori mesin">
+                <button type="button" data-engine="bensin" aria-pressed="true">Bensin</button>
+                <button type="button" data-engine="diesel" aria-pressed="false">Diesel</button>
+                <button type="button" data-engine="klasik" aria-pressed="false">Mobil Tua</button>
+              </div>
+              <div class="trans-toggle" id="trans-toggle" role="group" aria-label="Pilih tipe transmisi">
+                <button type="button" data-trans="manual" aria-pressed="true">Manual</button>
+                <button type="button" data-trans="matic" aria-pressed="false">Matic</button>
+              </div>
+            </div>
+            <ul class="price-list" id="price-list"></ul>
+            <div class="price-step">
+              <button class="icon" id="prev" type="button" aria-label="Layanan sebelumnya">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                  <path d="m15 5-7 7 7 7" />
+                </svg>
+              </button>
+              <span id="price-count" aria-live="polite"></span>
+              <button class="icon" id="next" type="button" aria-label="Layanan berikutnya">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                  <path d="m9 5 7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="part-name" id="part-name" aria-hidden="true"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Fault sounds -->
+    <section class="sounds" id="suara" data-nav="#0f3b49" data-tone="light" aria-labelledby="sounds-h">
+      <div class="wrap">
+        <h2 id="sounds-h">Bunyi mana yang mirip dengan mobil Anda?</h2>
+        <p class="lead">Putar contoh suara dan bandingkan. Kami bantu tebak penyebab paling umum serta apakah mobil masih aman dikendarai. Suara disintesis langsung di browser dan baru berbunyi setelah diklik.</p>
+      </div>
+      <canvas id="scope" class="scope" aria-hidden="true"></canvas>
+      <div class="wrap">
+        <div class="faults" id="faults" role="group" aria-label="Suara gejala kerusakan"></div>
+        <div class="verdict" id="verdict" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 5. Mileage -->
+    <section class="wear" id="jarak-tempuh" data-nav="#ffbe0b" data-tone="dark" aria-labelledby="wear-h">
+      <div class="wrap">
+        <div class="wear-top">
+          <h2 id="wear-h">Yang terjadi jika servis rutin ditunda</h2>
+          <div class="odo" id="odo" aria-hidden="true"></div>
+        </div>
+        <div class="road">
+          <label for="km">Jarak tempuh sejak servis terakhir: <output id="km-out" for="km">0 km</output></label>
+          <div class="road-track">
+            <input type="range" id="km" min="0" max="60000" step="500" value="0">
+            <svg class="wheel" id="wheel" viewBox="-50 -50 100 100" aria-hidden="true"></svg>
+          </div>
+          <div class="road-marks" aria-hidden="true"><span style="--k:0">0</span><span
+              style="--k:.25">15.000</span><span style="--k:.5">30.000</span><span
+              style="--k:.75">45.000</span><span style="--k:1">60.000</span></div>
+        </div>
+        <div class="gauges" id="gauges"></div>
+        <div class="bill">
+          <p id="wear-text" aria-live="polite"></p>
+          <p class="bill-sum"><span>Estimasi biaya hari ini</span><strong id="wear-cost">Rp&nbsp;0</strong></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Booking -->
+    <section class="booking" id="booking" data-nav="#bfd9e6" data-tone="dark" aria-labelledby="book-h">
+      <div class="wrap">
+        <h2 id="book-h">Booking servis</h2>
+        <div class="booking-grid">
+          <form id="form" novalidate>
+            <label class="field" for="f-car"><span>Mobil Anda</span>
+              <select id="f-car" name="car"></select>
+            </label>
+            <fieldset>
+              <legend>Kategori mesin</legend>
+              <div class="chips" id="engine-chips">
+                <label class="chip">
+                  <input type="radio" name="engine" value="bensin" checked>
+                  <span>Bensin</span>
+                </label>
+                <label class="chip">
+                  <input type="radio" name="engine" value="diesel">
+                  <span>Diesel</span>
+                </label>
+                <label class="chip">
+                  <input type="radio" name="engine" value="klasik">
+                  <span>Mobil Tua</span>
+                </label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Tipe transmisi</legend>
+              <div class="chips" id="trans-chips">
+                <label class="chip">
+                  <input type="radio" name="trans" value="manual" checked>
+                  <span>Manual</span>
+                </label>
+                <label class="chip">
+                  <input type="radio" name="trans" value="matic">
+                  <span>Matic</span>
+                </label>
+              </div>
+            </fieldset>
+            <label class="field" for="f-service"><span>Layanan yang dibutuhkan</span>
+              <select id="f-service" name="service"></select>
+            </label>
+            <fieldset>
+              <legend>Hari</legend>
+              <div class="chips" id="days"></div>
+            </fieldset>
+            <fieldset>
+              <legend>Jam</legend>
+              <div class="chips" id="hours"></div>
+            </fieldset>
+            <div class="field">
+              <label for="f-plate"><span>Nomor polisi</span></label>
+              <div class="plate"><b aria-hidden="true">ID</b><input id="f-plate" name="plate" maxlength="11"
+                  autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AA 1408 WP"
+                  aria-describedby="e-plate"></div>
+              <small class="err" id="e-plate"></small>
+            </div>
+            <label class="field" for="f-phone"><span>Nomor HP / WhatsApp</span>
+              <input id="f-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0812 3456 7890"
+                aria-describedby="e-phone">
+              <small class="err" id="e-phone"></small>
+            </label>
+            <button class="btn btn-big" type="submit">Kirim jadwal servis</button>
+          </form>
+          <div class="finish">
+            <div class="ticket" id="ticket" aria-live="polite">
+              <h3>Tiket Servis</h3>
+              <dl>
+                <div>
+                  <dt>Mobil</dt>
+                  <dd id="t-car">—</dd>
+                </div>
+                <div>
+                  <dt>No. Polisi</dt>
+                  <dd id="t-plate">—</dd>
+                </div>
+                <div>
+                  <dt>Layanan</dt>
+                  <dd id="t-service">—</dd>
+                </div>
+                <div>
+                  <dt>Jadwal</dt>
+                  <dd id="t-when">—</dd>
+                </div>
+                <div>
+                  <dt>Biaya mulai</dt>
+                  <dd id="t-price">—</dd>
+                </div>
+              </dl>
+              <div class="stamp" id="stamp" role="status">Diterima</div>
+            </div>
+            <p class="finish-note">Formulir ini adalah simulasi tampilan: tidak mengirim data keluar. Di bengkel asli kami menghubungi Anda kembali maksimal 1 jam.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot" data-nav="#0f3b49" data-tone="light">
+    <div class="wrap foot-grid">
+      <div>
+        <h2 class="foot-h">Alamat</h2>
+        <p>Jl. Dieng Km. 4, Kalianget<br>Wonosobo 56351, Jawa Tengah</p>
+      </div>
+      <div>
+        <h2 class="foot-h">Jam operasional</h2>
+        <p>Senin sampai Jumat 08.00–17.00 WIB<br>Sabtu 08.00–13.00 WIB</p>
+        <p class="open" id="open"></p>
+      </div>
+      <div>
+        <h2 class="foot-h">Kontak</h2>
+        <p><a href="tel:+62286321000">(0286) 321-000</a><br><a
+            href="mailto:bengkel@syahidworkshop.example">bengkel@syahidworkshop.example</a></p>
+      </div>
+    </div>
+    <div class="mark" id="mark" aria-hidden="true"><span id="mark-text">Syahid Workshop Wonosobo</span></div>
+    <div class="wrap note">
+      <p>Syahid Workshop Wonosobo — simulasi bengkel 3D interaktif. Alamat detail, tarif, dan jadwal bersifat ilustratif.</p>
+      <p>Modul ES standar, tanpa langkah build.</p>
+    </div>
+  </footer>
+
+  <script type="module" src="src/main.js"></script>
+  <script>
+    if (location.protocol === 'file:') {
+      document.documentElement.classList.add('static', 'gl-off');
+      var msg = document.createElement('div');
+      msg.setAttribute('role', 'alert');
+      msg.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;z-index:200;background:#08242e;color:#f7fafb;padding:14px 18px;border-radius:10px;font:600 14px/1.45 system-ui,sans-serif;box-shadow:0 12px 30px rgba(0,0,0,.35);display:flex;justify-content:space-between;align-items:center;gap:12px;';
+      msg.innerHTML = '<span><b>Mode 3D WebGL membutuhkan server lokal:</b> browser memblokir modul ES saat dibuka lewat <code>file://</code>. Jalankan <code>python3 -m http.server 8000</code> lalu buka <code>http://localhost:8000</code>.</span><button type="button" onclick="this.parentNode.remove()" style="background:#ffbe0b;color:#08242e;border:0;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;">Tutup</button>';
+      document.body.appendChild(msg);
+    }
+  </script>
+</body>
+
+</html>
