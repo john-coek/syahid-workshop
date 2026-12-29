@@ -83,15 +83,21 @@
         <div class="tach" role="img" aria-label="Takometer putaran mesin">
           <svg id="tach" viewBox="0 0 200 128" aria-hidden="true"></svg>
         </div>
-        <button class="pedal" id="pedal" type="button" aria-describedby="pedal-help">
+        <button class="ignition" id="ignition" type="button" data-state="off" aria-pressed="false"
+          aria-label="Tombol Engine Start Stop: tekan sekali untuk kontak ON, tekan lagi untuk menyalakan mesin">
+          <span class="ign-ring">
+            <span class="ign-led" aria-hidden="true"></span>
+            <span class="ign-lbl">START<br>STOP</span>
+          </span>
+        </button>
+        <button class="pedal" id="pedal" type="button" aria-label="Tahan untuk injak gas" disabled>
           <svg viewBox="0 0 60 60" width="48" height="48" aria-hidden="true">
             <path class="pedal-plate"
               d="M18 6h20a5 5 0 0 1 5 4.6l2.6 38a5 5 0 0 1-5 5.4H15.4a5 5 0 0 1-5-5.4l2.6-38A5 5 0 0 1 18 6z" />
             <path class="pedal-grip" d="M19 16h18M18.3 24h19.4M17.700 32h20.600M17 40h22" />
           </svg>
-          <span id="pedal-help">Tahan untuk injak gas</span>
         </button>
-        <p class="sr-only" aria-live="polite" id="rpm-live">RPM</p>
+        <p class="sr-only" aria-live="polite" id="rpm-live">Mesin mati</p>
       </div>
     </section>
 

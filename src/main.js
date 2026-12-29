@@ -191,16 +191,17 @@ function frame(now) {
   heroUI.update(dt, now, { returnRate, hidden: !s.visible || document.hidden });
   const motor = heroUI.state;
 
-  // Continuous crank angle: driven by revving engine in hero, smoothly locked to scroll in strokes
+  // Continuous crank angle: stationary when engine is OFF, cranks slowly on starter, spins with RPM when running
   if (inStroke) {
     if (baseAngle === null) baseAngle = Math.round((crankDeg - s.theta) / 720) * 720;
     crankDeg = isReduced() ? baseAngle + s.theta : damp(crankDeg, baseAngle + s.theta, 11, dt);
   } else {
     baseAngle = null;
-    const still = isReduced() && !motor.down;
+    const still = (isReduced() && !motor.down) || motor.rpm < 10;
     const calm = s.morph2 > 0.5 ? 0.45 : 1;
     if (!still) {
-      crankDeg += dt * 360 * calm * (0.42 + ((motor.rpm - 850) / 6000) * 3.4) * smooth(0.55, 1, intro);
+      const spinRate = (Math.min(motor.rpm, 850) / 850) * 0.42 + (Math.max(0, motor.rpm - 850) / 6000) * 3.4;
+      crankDeg += dt * 360 * calm * spinRate * smooth(0.55, 1, intro);
     }
   }
   const shownCycle = ((crankDeg % 720) + 720) % 720;

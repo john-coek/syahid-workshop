@@ -1,5 +1,5 @@
-// Hero controls: tachometer, hold-to-throttle pedal (with rev limiter, engine roar sound, heat, idle jitter) and inertia drag-to-rotate.
-import { engineSound, pop, sleep } from './engine-sound.js';
+// Hero controls: 2-step Push Start/Stop, tachometer (0..8 + 0..275 km/h), 6-speed manual shifts, K24 VTEC sound, and drag-to-rotate.
+import { engineSound, ignitionOnSound, pop, shiftSound, shutoffSound, sleep, starterSound } from './engine-sound.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const el = (tag, attrs = {}, parent) => {
@@ -20,10 +20,29 @@ const ang = (v) => ((A0 + (A1 - A0) * (v / 8)) * Math.PI) / 180;
 const pt = (v, r) => [CX + Math.cos(ang(v)) * r, CY - Math.sin(ang(v)) * r];
 
 export const IDLE_RPM = 850;
-export const MAX_RPM = 7000;
+export const MAX_RPM = 7600;
+
+// 6-speed manual gearbox ratios + final drive 4.760 (max 275 km/h at G6 redline)
+const FINAL_DRIVE = 4.760;
+const TOP_SPEED = 275;
+const RATIOS = [
+  { ratio: 3.267, rate: 0.85, shiftAt: 7150, downAt: 0 },
+  { ratio: 2.040, rate: 0.65, shiftAt: 7220, downAt: 2820 },
+  { ratio: 1.429, rate: 0.52, shiftAt: 7280, downAt: 2930 },
+  { ratio: 1.073, rate: 0.42, shiftAt: 7340, downAt: 3040 },
+  { ratio: 0.830, rate: 0.34, shiftAt: 7400, downAt: 3150 },
+  { ratio: 0.647, rate: 0.085, shiftAt: 7600, downAt: 3260 },
+];
+const SPEED_CONST = (TOP_SPEED * RATIOS[5].ratio * FINAL_DRIVE) / 7.48;
+const GEARS = RATIOS.map((g, i) => ({
+  ...g,
+  dropRatio: i < RATIOS.length - 1 ? RATIOS[i + 1].ratio / g.ratio : 1.0,
+  kph: SPEED_CONST / (g.ratio * FINAL_DRIVE),
+}));
 
 export function initHero({ onFirstDrag } = {}) {
   const svg = document.getElementById('tach');
+  const ignitionBtn = document.getElementById('ignition');
   const pedal = document.getElementById('pedal');
   const live = document.getElementById('rpm-live');
   const drag = document.getElementById('drag');
@@ -36,7 +55,7 @@ export function initHero({ onFirstDrag } = {}) {
     return `M${x0} ${y0}A${r} ${r} 0 ${large} 1 ${x1} ${y1}`;
   };
   el('path', { class: 'arc', d: arcPath(0, 8, 80) }, svg);
-  el('path', { class: 'red', d: arcPath(6.5, 8, 80) }, svg);
+  el('path', { class: 'red', d: arcPath(7, 8, 80) }, svg);
   for (let i = 0; i <= 16; i++) {
     const v = i / 2;
     const major = i % 2 === 0;
@@ -51,13 +70,26 @@ export function initHero({ onFirstDrag } = {}) {
   }
   const needle = el('line', { class: 'needle', x1: CX, y1: CY, x2: CX + 60, y2: CY }, svg);
   el('circle', { class: 'hub', cx: CX, cy: CY, r: 7 }, svg);
-  const num = el('text', { class: 'num', x: CX, y: 121 }, svg);
-  num.textContent = IDLE_RPM;
+  const speedText = el('text', { class: 'speed', x: CX, y: 76 }, svg);
+  const speedNum = el('tspan', { class: 'speed-val' }, speedText);
+  speedNum.textContent = '0';
+  const speedUnit = el('tspan', { class: 'speed-unit' }, speedText);
+  speedUnit.textContent = ' km/jam';
+  const gearText = el('text', { class: 'gear', x: CX, y: 120 }, svg);
+  gearText.textContent = 'OFF';
 
   const state = {
-    rpm: IDLE_RPM,
+    ignition: 'off', // 'off' -> 1st press 'acc' (sweep) -> 2nd press 'cranking' -> 'running' -> 3rd press 'off'
+    sweepT: 0,
+    crankT: 0,
+    rpm: 0,
+    speed: 0,
     throttle: 0,
     down: false,
+    gear: 1,
+    shifting: 0,
+    shiftDir: 0,
+    shiftTargetRpm: 0,
     cut: 0,
     heat: 0,
     quiet: 10,
@@ -69,16 +101,61 @@ export function initHero({ onFirstDrag } = {}) {
     dragged: false,
   };
   let lastAnnounce = '';
+  if (pedal) pedal.disabled = true;
+
+  function syncIgnitionUI(msg) {
+    if (ignitionBtn) {
+      ignitionBtn.dataset.state = state.ignition;
+      ignitionBtn.setAttribute('aria-pressed', String(state.ignition === 'running' || state.ignition === 'cranking'));
+    }
+    if (pedal) pedal.disabled = state.ignition !== 'running';
+    if (msg && msg !== lastAnnounce) {
+      live.textContent = msg;
+      lastAnnounce = msg;
+    }
+  }
+
+  function pressIgnition() {
+    if (state.ignition === 'off') {
+      state.ignition = 'acc';
+      state.sweepT = 0.95;
+      ignitionOnSound();
+      syncIgnitionUI('Kontak ON, tekan sekali lagi untuk menyalakan mesin');
+    } else if (state.ignition === 'acc') {
+      state.ignition = 'cranking';
+      state.sweepT = 0;
+      state.crankT = 0.92;
+      state.gear = 1;
+      state.quiet = 0;
+      starterSound();
+      syncIgnitionUI('Menyalakan mesin K24');
+    } else {
+      setDown(false);
+      state.ignition = 'off';
+      state.sweepT = 0;
+      state.crankT = 0;
+      state.shifting = 0;
+      state.shiftDir = 0;
+      state.gear = 1;
+      shutoffSound();
+      syncIgnitionUI('Mesin dimatikan');
+    }
+  }
+  ignitionBtn?.addEventListener('click', pressIgnition);
 
   function setDown(v) {
+    if (v && state.ignition !== 'running') return;
     if (state.down === v) return;
     state.down = v;
     pedal.classList.toggle('down', v);
     if (v) {
       state.quiet = 0;
+      if (state.shiftDir < 0) state.shifting = 0;
+      if (state.rpm < 1400) state.gear = 1;
       engineSound.start();
-    } else if (state.rpm > 3800) {
-      state.pops = 5 + Math.floor(Math.random() * 4);
+    } else {
+      if (state.shiftDir > 0) state.shifting = 0;
+      if (state.rpm > 4200 && state.ignition === 'running') state.pops = 4 + Math.floor(Math.random() * 4);
     }
     const msg = v ? 'Menekan pedal gas' : 'Melepas pedal gas';
     if (msg !== lastAnnounce) {
@@ -154,24 +231,135 @@ export function initHero({ onFirstDrag } = {}) {
   drag.addEventListener('pointercancel', end);
 
   function update(dt, now = performance.now(), { returnRate = 0, hidden = false } = {}) {
-    if (state.rpm > 6850) state.cut = now + 70;
-    const gas = state.down && now > state.cut ? 1 : 0;
-    state.throttle = damp(state.throttle, gas, 14, dt);
-    state.rpm = gas
-      ? Math.min(MAX_RPM, state.rpm + (2600 + state.rpm * 0.9) * dt)
-      : Math.max(IDLE_RPM, state.rpm - (900 + state.rpm * 0.85) * dt);
-    state.quiet = state.down ? 0 : state.quiet + dt;
-    state.heat = damp(
-      state.heat,
-      state.down ? clamp((state.rpm - 2500) / 4000) : 0,
-      state.down ? 0.9 : 0.5,
-      dt
-    );
-    if (state.pops > 0 && Math.random() < dt * 11) {
-      state.pops--;
-      pop();
+    const g = GEARS[state.gear - 1];
+    let gas = 0;
+    let soundLevel = 0;
+    let shown = 0;
+    let gLabel = 'OFF';
+
+    if (state.ignition === 'off') {
+      state.rpm = damp(state.rpm, 0, 5.5, dt);
+      if (state.rpm < 6) state.rpm = 0;
+      state.throttle = damp(state.throttle, 0, 12, dt);
+      state.heat = damp(state.heat, 0, 1.2, dt);
+      state.speed = damp(state.speed, 0, 6, dt);
+      if (state.speed < 0.3) state.speed = 0;
+      soundLevel = hidden ? 0 : clamp(state.rpm / IDLE_RPM) * 0.24;
+      shown = state.rpm;
+      gLabel = 'OFF';
+    } else if (state.ignition === 'acc') {
+      state.rpm = 0;
+      state.throttle = 0;
+      state.heat = damp(state.heat, 0, 1.2, dt);
+      state.speed = 0;
+      if (state.sweepT > 0) {
+        state.sweepT = Math.max(0, state.sweepT - dt);
+        const p = 1 - state.sweepT / 0.95;
+        shown = Math.pow(Math.sin(p * Math.PI), 0.9) * 8000;
+      } else {
+        shown = 0;
+      }
+      gLabel = 'ON';
+    } else if (state.ignition === 'cranking') {
+      state.crankT = Math.max(0, state.crankT - dt);
+      const elapsed = 0.92 - state.crankT;
+      if (elapsed < 0.52) {
+        state.rpm = damp(state.rpm, 320 + Math.sin(elapsed * 45) * 45, 16, dt);
+        gas = 0.1;
+        soundLevel = hidden ? 0 : 0.26;
+      } else {
+        const flareP = (elapsed - 0.52) / 0.4;
+        const flareTarget = flareP < 0.45 ? 1850 : IDLE_RPM;
+        state.rpm = damp(state.rpm, flareTarget, flareP < 0.45 ? 15 : 8, dt);
+        gas = flareP < 0.45 ? 0.65 : 0.1;
+        soundLevel = hidden ? 0 : 0.95;
+      }
+      state.throttle = damp(state.throttle, gas, 16, dt);
+      if (state.crankT <= 0) {
+        state.ignition = 'running';
+        state.rpm = IDLE_RPM;
+        syncIgnitionUI('Mesin menyala');
+      }
+      shown = state.rpm;
+      gLabel = 'N';
+    } else {
+      if (state.down) {
+        if (state.shifting > 0 && state.shiftDir > 0) {
+          state.shifting -= dt;
+          state.rpm = damp(state.rpm, state.shiftTargetRpm, 9, dt);
+        } else if (state.gear < GEARS.length && state.rpm >= g.shiftAt) {
+          const shiftRpm = state.rpm;
+          state.shiftTargetRpm = Math.max(2400, shiftRpm * g.dropRatio);
+          state.gear += 1;
+          state.shiftDir = 1;
+          state.shifting = 0.45;
+          shiftSound({ rpm: shiftRpm, gear: state.gear, dir: 1 });
+        } else {
+          state.shifting = 0;
+          state.shiftDir = 0;
+          if (state.gear === GEARS.length && state.rpm > 7480) state.cut = now + 80;
+          gas = now > state.cut ? 1 : 0;
+          if (gas) {
+            state.rpm = Math.min(MAX_RPM, state.rpm + g.rate * (2200 + state.rpm * 0.65) * dt);
+          } else {
+            state.rpm = Math.max(IDLE_RPM, state.rpm - 1400 * dt);
+          }
+        }
+      } else {
+        if (state.shifting > 0 && state.shiftDir < 0) {
+          state.shifting -= dt;
+          state.rpm = damp(state.rpm, state.shiftTargetRpm, 14, dt);
+          gas = 0.42;
+        } else if (state.gear > 1 && state.rpm <= g.downAt) {
+          const lowerGear = GEARS[state.gear - 2];
+          state.shiftTargetRpm = Math.min(6200, state.rpm / lowerGear.dropRatio);
+          state.gear -= 1;
+          state.shiftDir = -1;
+          state.shifting = 0.32;
+          shiftSound({ rpm: state.shiftTargetRpm, gear: state.gear, dir: -1 });
+        } else {
+          state.shifting = 0;
+          state.shiftDir = 0;
+          state.rpm = Math.max(IDLE_RPM, state.rpm - (680 + state.rpm * 0.55) * dt);
+        }
+      }
+
+      state.throttle = damp(state.throttle, gas, 16, dt);
+      state.quiet = state.down ? 0 : state.quiet + dt;
+      state.heat = damp(
+        state.heat,
+        state.down ? clamp((state.rpm - 2800) / 4500) : 0,
+        state.down ? 0.9 : 0.5,
+        dt
+      );
+      if (state.pops > 0 && Math.random() < dt * 11) {
+        state.pops--;
+        pop();
+      }
+      soundLevel = hidden ? 0 : Math.max(0.28, clamp(1.6 - state.quiet * 0.7));
+
+      const jitter = Math.sin(now * 0.021) * 14 + Math.sin(now * 0.0083) * 10;
+      shown = state.rpm + (state.down ? 0 : jitter);
+      gLabel = !state.down && state.rpm < 1050 ? 'N' : `G${state.gear}`;
+
+      // Speed in km/h (0..275): tracks RPM & gear ratio * final drive continuously
+      const curGear = GEARS[state.gear - 1];
+      const effRpm = state.gear === 1
+        ? Math.max(0, state.rpm - IDLE_RPM) * (curGear.shiftAt / (curGear.shiftAt - IDLE_RPM))
+        : state.rpm;
+      const rawSpeed = Math.min(TOP_SPEED, (effRpm / 1000) * curGear.kph);
+      if (state.down) {
+        if (state.shifting <= 0) {
+          const targetSpeed = Math.max(state.speed, rawSpeed);
+          state.speed = damp(state.speed, targetSpeed, 14, dt);
+        }
+      } else if (state.shifting <= 0) {
+        const targetSpeed = state.gear === 1 && state.rpm < 1050 ? 0 : Math.min(state.speed, rawSpeed);
+        state.speed = damp(state.speed, targetSpeed, 8, dt);
+      }
     }
-    engineSound.update(state.rpm, state.throttle, hidden ? 0 : clamp(1.6 - state.quiet * 0.7));
+
+    engineSound.update(Math.max(400, state.rpm), state.throttle, soundLevel);
 
     if (!state.dragging) {
       state.dragYaw += state.vaz * dt;
@@ -182,14 +370,14 @@ export function initHero({ onFirstDrag } = {}) {
       }
     }
 
-    const jitter = Math.sin(now * 0.021) * 14 + Math.sin(now * 0.0083) * 10;
-    const shown = state.rpm + (state.down ? 0 : jitter);
     const v = shown / 1000;
     const a = ang(v);
     needle.setAttribute('x2', CX + Math.cos(a) * 62);
     needle.setAttribute('y2', CY - Math.sin(a) * 62);
-    const rounded = Math.round(shown / 10) * 10;
-    if (num.textContent != rounded) num.textContent = rounded;
+    if (gearText.textContent !== gLabel) gearText.textContent = gLabel;
+
+    const shownSpeed = String(Math.min(TOP_SPEED, Math.max(0, Math.round(state.speed))));
+    if (speedNum.textContent !== shownSpeed) speedNum.textContent = shownSpeed;
   }
 
   return { state, update };
