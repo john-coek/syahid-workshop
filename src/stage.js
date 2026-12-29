@@ -16,14 +16,14 @@ const damp = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-ra
 // Where the model centre lands on screen and how many world units fit vertically.
 const LAYOUT = {
   desktop: {
-    hero: { ax: 0.7, ay: 0.5, fitW: 6.4, fitH: 4.2, fillX: 0.58, fillY: 0.78 },
-    cut: { ax: 0.63, ay: 0.54, fitW: 4.6, fitH: 4.9, fillX: 0.4, fillY: 0.86 },
-    parts: { ax: 0.73, ay: 0.5, fitW: 6.2, fitH: 5.0, fillX: 0.52, fillY: 0.82 },
+    hero: { ax: 0.73, ay: 0.45, fitW: 6.4, fitH: 4.2, fillX: 0.52, fillY: 0.72 },
+    cut: { ax: 0.65, ay: 0.52, fitW: 4.6, fitH: 4.9, fillX: 0.38, fillY: 0.84 },
+    parts: { ax: 0.74, ay: 0.48, fitW: 6.2, fitH: 5.0, fillX: 0.48, fillY: 0.8 },
   },
   mobile: {
-    hero: { ax: 0.5, ay: 0.3, fitW: 6.4, fitH: 4.2, fillX: 0.98, fillY: 0.4 },
-    cut: { ax: 0.5, ay: 0.3, fitW: 4.6, fitH: 4.9, fillX: 0.8, fillY: 0.42 },
-    parts: { ax: 0.5, ay: 0.27, fitW: 6.2, fitH: 5.0, fillX: 0.9, fillY: 0.4 },
+    hero: { ax: 0.5, ay: 0.25, fitW: 6.4, fitH: 4.2, fillX: 0.9, fillY: 0.32 },
+    cut: { ax: 0.5, ay: 0.26, fitW: 4.6, fitH: 4.9, fillX: 0.74, fillY: 0.36 },
+    parts: { ax: 0.5, ay: 0.25, fitW: 6.2, fitH: 5.0, fillX: 0.86, fillY: 0.36 },
   },
 };
 
@@ -156,26 +156,37 @@ export async function createStage(canvas) {
   }
 
   const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
+  const cam = { ax: null, ay: null, vh: null };
   let heroAngle = 0;
   let yawDrag = 0;
+  let pitchDrag = 0;
   let time = 0;
   let cutAngle = 0;
   let activeSvc = 0;
 
-  function update(S, dt) {
+  function update(S, dt, now = performance.now()) {
     time += dt;
     const lay = mobile ? LAYOUT.mobile : LAYOUT.desktop;
     const t1 = smooth(0, 1, S.morph1);
     const t2 = smooth(0, 1, S.morph2);
 
-    // camera framing: blend anchors and distance
+    // camera framing: blend targets and smoothly damp camera aim (matching reference rate 9)
     const a1 = { ax: lerp(lay.hero.ax, lay.cut.ax, t1), ay: lerp(lay.hero.ay, lay.cut.ay, t1), vh: lerp(viewHeightFor(lay.hero), viewHeightFor(lay.cut), t1) };
-    const ax = lerp(a1.ax, lay.parts.ax, t2);
-    const ay = lerp(a1.ay, lay.parts.ay, t2);
-    const vh = lerp(a1.vh, viewHeightFor(lay.parts), t2);
-    const dist = vh / (2 * FOV_T);
+    const targetAx = lerp(a1.ax, lay.parts.ax, t2);
+    const targetAy = lerp(a1.ay, lay.parts.ay, t2);
+    const targetVh = lerp(a1.vh, viewHeightFor(lay.parts), t2);
+    if (cam.ax === null) {
+      cam.ax = targetAx;
+      cam.ay = targetAy;
+      cam.vh = targetVh;
+    } else {
+      cam.ax = damp(cam.ax, targetAx, 9, dt);
+      cam.ay = damp(cam.ay, targetAy, 9, dt);
+      cam.vh = damp(cam.vh, targetVh, 9, dt);
+    }
+    const dist = cam.vh / (2 * FOV_T);
     camera.position.set(0, 0, dist);
-    camera.setViewOffset(W, H, -(ax - 0.5) * W, -(ay - 0.5) * H, W, H);
+    camera.setViewOffset(W, H, -(cam.ax - 0.5) * W, -(cam.ay - 0.5) * H, W, H);
 
     // pointer parallax
     pointer.sx = damp(pointer.sx, pointer.x, 4, dt);
@@ -186,20 +197,27 @@ export async function createStage(canvas) {
     heroPivot.visible = heroA > 0.01;
     heroShadow.visible = heroPivot.visible;
     if (heroPivot.visible) {
-      const rps = 0.5 + clamp01((S.rpm - 840) / 5960) * 2.6; // visual revolutions per second
-      heroAngle += dt * rps * Math.PI * 2;
-      yawDrag = damp(yawDrag, S.dragYaw, 8, dt);
+      if (S.angle !== undefined) {
+        heroAngle = (S.angle * Math.PI) / 180;
+      } else {
+        const rps = 0.5 + clamp01((S.rpm - 850) / 5960) * 2.6;
+        heroAngle += dt * rps * Math.PI * 2;
+      }
+      yawDrag = damp(yawDrag, S.dragYaw || 0, 12, dt);
+      pitchDrag = damp(pitchDrag, S.dragPitch || 0, 12, dt);
       hero.setCrank(heroAngle);
       heroYaw.rotation.y = lerp(-0.62 + yawDrag + pointer.sx * 0.1, 1.45, t1);
-      heroPivot.rotation.x = lerp(0.27 - pointer.sy * 0.05, 0.1, t1);
-      const shake = clamp01((S.rpm - 900) / 5500) * 0.012;
-      hero.engine.position.x = -0.1 + Math.sin(time * 71) * shake;
-      hero.engine.position.y = -0.35 + Math.sin(time * 83 + 1) * shake;
-      const sc = lerp(1, 0.78, t1);
+      heroPivot.rotation.x = lerp(0.27 + pitchDrag - pointer.sy * 0.05, 0.1, t1);
+      const shake = S.shake !== undefined ? S.shake : clamp01((S.rpm - 850) / 6000) * 0.012;
+      hero.engine.position.x = -0.1 + Math.cos(now * 0.113) * shake;
+      hero.engine.position.y = -0.35 + Math.sin(now * 0.09) * shake;
+      hero.engine.rotation.x = Math.sin(now * 0.071) * shake * 0.35;
+      const introScale = lerp(0.9, 1, S.introEase ?? 1);
+      const sc = lerp(1, 0.78, t1) * introScale;
       heroPivot.scale.setScalar(sc);
       heroPivot.position.y = lerp(0, 0.25, t1);
       fadeHero(heroA);
-      heroShadow.material.opacity = heroA;
+      heroShadow.material.opacity = heroA * (S.introEase ?? 1);
     }
 
     // ----- cutaway
@@ -208,10 +226,11 @@ export async function createStage(canvas) {
     cutShadow.visible = cutPivot.visible;
     if (cutPivot.visible) {
       cut.setOpacity(cutA);
-      cutAngle = damp(cutAngle, S.theta, 14, dt);
-      if (Math.abs(S.theta - cutAngle) < 0.02) cutAngle = S.theta;
+      const targetTheta = S.cutAngle !== undefined ? S.cutAngle : S.theta;
+      cutAngle = damp(cutAngle, targetTheta, 11, dt);
+      if (Math.abs(targetTheta - cutAngle) < 0.02) cutAngle = targetTheta;
       cut.update(cutAngle, time);
-      cutPivot.rotation.y = lerp(-0.2, -0.1, 1) + pointer.sx * 0.08 + Math.sin(S.sway * 6.0) * 0.03;
+      cutPivot.rotation.y = -0.1 + pointer.sx * 0.08 + Math.sin(S.sway * 6.0) * 0.03;
       cutPivot.rotation.x = -0.03 + pointer.sy * 0.03;
       cutPivot.scale.setScalar(lerp(0.88, 1, smooth(0.3, 1, t1)) * lerp(1, 0.86, t2));
       cutPivot.position.y = lerp(-0.2, 0, t1);
@@ -243,7 +262,7 @@ export async function createStage(canvas) {
       const v = svc.view || { yaw: -0.5, pitch: 0.25, scale: 1 };
       const grow = smooth(0.25, 1, t2);
       partsPivot.scale.setScalar(Math.max(0.0001, (v.scale || 1) * pstate.s * grow));
-      partsPivot.rotation.y = v.yaw + pointer.sx * 0.12 + Math.sin(time * 0.35) * 0.04;
+      partsPivot.rotation.y = v.yaw + Math.sin(now * 0.0005) * 0.28 + pointer.sx * 0.12;
       partsPivot.rotation.x = v.pitch - pointer.sy * 0.06;
       partsPivot.position.y = lerp(-0.4, 0, grow);
       if (svc.spin) svc.spin(time);
